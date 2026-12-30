@@ -2,43 +2,11 @@
 // Needs the local database: npx supabase start
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { createClient } from '@supabase/supabase-js'
-
-const env = JSON.parse(execFileSync('npx', ['supabase', 'status', '-o', 'json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
-const { API_URL, PUBLISHABLE_KEY, SECRET_KEY } = env
-assert.match(API_URL, /^http:\/\/(127\.0\.0\.1|localhost):/, 'These tests only run against the local database')
-
-const connect = key => createClient(API_URL, key, { auth: { persistSession: false, autoRefreshToken: false } })
-const root = connect(SECRET_KEY), visitor = connect(PUBLISHABLE_KEY), admin = connect(PUBLISHABLE_KEY), stranger = connect(PUBLISHABLE_KEY)
-const users = [], products = [], phones = []
-const customer = extra => { const phone = '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0'); phones.push(phone); return { name: 'Test Buyer', phone, email: '', address: '12 Lake View Road', city: 'Pune', state: 'Maharashtra', pin: '411001', ...extra } }
-
-const must = ({ data, error }) => { if (error) throw new Error(error.message); return data }
-async function signUp(client, isAdmin) {
-  const email = `${randomUUID()}@test.local`, password = randomUUID()
-  const { user } = must(await root.auth.admin.createUser({ email, password, email_confirm: true }))
-  users.push(user.id)
-  if (isAdmin) must(await root.from('admins').insert({ user_id: user.id }))
-  must(await client.auth.signInWithPassword({ email, password }))
-}
-async function product(extra) {
-  const p = must(await root.from('products').insert({ name: 'Test item', category: 'Desk', price: 500, stock: 5, image: 'x', status: 'Published', ...extra }).select().single())
-  products.push(p.id)
-  return p
-}
-const stock = async p => must(await root.from('products').select('stock').eq('id', p.id).single()).stock
-const line = (p, qty = 1, extra) => ({ id: p.id, qty, size: '', color: '', ...extra })
-const place = (items, total, { who = customer(), id = randomUUID(), client = visitor } = {}) => client.rpc('place_order', { p_request_id: id, p_customer: who, p_items: items, p_expected_total: total })
-const orderByToken = async token => must(await root.from('orders').select('*, items:order_items(*)').eq('token', token).single())
+import { PUBLISHABLE_KEY, admin, cleanUp, connect, customer, line, must, orderByToken, place, product, root, signUp, stock, stranger, users, visitor } from './helpers.mjs'
 
 before(() => Promise.all([signUp(admin, true), signUp(stranger, false)]))
-after(async () => {
-  must(await root.from('orders').delete().in('phone', phones))
-  must(await root.from('products').delete().in('id', products))
-  await Promise.all(users.map(id => root.auth.admin.deleteUser(id)))
-})
+after(cleanUp)
 
 test('visitors and non-admins cannot read orders, drafts or admins', async () => {
   const p = await product(), draft = await product({ status: 'Draft' })

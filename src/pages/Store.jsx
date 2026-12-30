@@ -4,6 +4,7 @@ import { Menu, X, ShoppingBag, Minus, Plus, Trash2 } from 'lucide-react'
 import { useStore, money, shippingFor } from '../context/StoreContext'
 import { CATEGORIES, MAX_QTY } from '../config'
 import { supabase, errorText } from '../lib/supabase'
+import { call, openRazorpay } from '../lib/pay'
 import { Img, Stock, Empty, Loading, Ready, Field, ProductGrid, useEscape } from '../components/ui'
 
 const NAV = [['/', 'Home'], ['/shop', 'Shop'], ['/about', 'About']]
@@ -119,6 +120,9 @@ const FIELDS = [['name', 'Full name', { required: true, maxLength: 100, autoComp
 export function Checkout() {
   const { lines, subtotal, settings, state, reload, clearCart } = useStore(), go = useNavigate()
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const [online, setOnline] = useState(false), [method, setMethod] = useState('cod')
+  // Online payment appears only when the server has working Razorpay keys.
+  useEffect(() => { call('checkout').then(({ data }) => { if (data?.online) { setOnline(true); setMethod('online') } }) }, [])
   const attempt = useRef({}) // Same details keep the same request id, so a retry can't order twice.
   if (!lines.length) return <Ready><Empty title="Add something to your cart to check out." to="/shop" action="Browse products" /></Ready>
 
@@ -127,44 +131,105 @@ export function Checkout() {
   const submit = async e => {
     e.preventDefault()
     if (busy) return
-    const customer = Object.fromEntries(new FormData(e.target))
+    const { method: _method, ...customer } = Object.fromEntries(new FormData(e.target))
     customer.phone = cleanPhone(customer.phone)
     if (!/^[6-9]\d{9}$/.test(customer.phone)) { setError('Enter a valid 10 digit mobile number.'); e.target.phone.focus(); return }
     const order = { p_customer: customer, p_items: lines.map(({ id, qty, size, color }) => ({ id, qty, size, color })), p_expected_total: subtotal + shippingFor(subtotal) }
-    const body = JSON.stringify(order)
+    const body = JSON.stringify([method, order])
     if (attempt.current.body !== body) attempt.current = { body, id: crypto.randomUUID() }
     setBusy(true); setError('')
-    const { data: token, error: failed } = await supabase.rpc('place_order', { p_request_id: attempt.current.id, ...order })
-    if (failed) { setError(errorText(failed)); setBusy(false); reload(); return }
-    go(`/order/${token}`, { replace: true, state: { placed: true } }); clearCart(); reload()
+    const request = { p_request_id: attempt.current.id, ...order }
+    let token, pay
+    if (method === 'online') {
+      const { data, error, replied } = await call('checkout', request)
+      if (error) { if (replied) attempt.current = {}; setError(error); setBusy(false); reload(); return }
+      token = data.token; pay = data.pay
+    } else {
+      const { data, error } = await supabase.rpc('place_order', request)
+      if (error) { setError(errorText(error)); setBusy(false); reload(); return }
+      token = data
+    }
+    go(`/order/${token}`, { replace: true, state: { placed: true, pay, prefill: { name: customer.name, contact: '+91' + customer.phone, email: customer.email || undefined } } }); clearCart(); reload()
   }
   return <form onSubmit={submit} className="wrap grid gap-10 py-10 lg:grid-cols-[1fr_380px]"><div className="space-y-5"><h1 className="h1">Checkout</h1>
     <div className="grid gap-4 sm:grid-cols-2">{FIELDS.map(([n, label, props]) => <Field key={n} label={label} className={n === 'address' ? 'sm:col-span-2' : ''}><input name={n} className="field" {...props} /></Field>)}</div>
-    <div className="box text-sm"><p className="font-medium">Cash on Delivery</p><p className="mt-1 text-neutral-600">Pay the courier when your order arrives. We may call to confirm before we ship.</p></div></div>
-    <Summary>{error && <p role="alert" className="text-red-700">{error}</p>}<button className="btn w-full" disabled={busy}>{busy ? 'Placing order…' : 'Place Order'}</button>
+    <fieldset className="space-y-2 text-sm"><legend className="mb-2 font-medium">Payment</legend>{[online && ['online', 'Pay online', 'UPI, card or netbanking, through Razorpay.'], ['cod', 'Cash on Delivery', 'Pay the courier when your order arrives. We may call to confirm before we ship.']].filter(Boolean).map(([v, title, text]) =>
+      <label key={v} className="box flex gap-3">{online && <input type="radio" name="method" className="mt-1 self-start" checked={method === v} onChange={() => setMethod(v)} />}<span><span className="block font-medium">{title}</span><span className="text-neutral-600">{text}</span></span></label>)}</fieldset></div>
+    <Summary>{error && <p role="alert" className="text-red-700">{error}</p>}<button className="btn w-full" disabled={busy}>{busy ? 'Placing order…' : method === 'online' ? `Pay ${money(subtotal + shippingFor(subtotal))}` : 'Place Order'}</button>
       <p className="text-xs text-neutral-500">By ordering you agree to our <Link className="underline" to="/terms">terms</Link> and <Link className="underline" to="/privacy">privacy policy</Link>.</p></Summary></form>
 }
 
-const PROGRESS = { New: 'Received. We’ll confirm it soon.', Confirmed: 'Confirmed. We’re getting it ready.', Shipped: 'Shipped. It’s on its way.', Delivered: 'Delivered.', Cancelled: 'Cancelled.' }
+const PROGRESS = { 'Awaiting payment': 'Waiting for your payment.', New: 'Received. We’ll confirm it soon.', Confirmed: 'Confirmed. We’re getting it ready.', Shipped: 'Shipped. It’s on its way.', Delivered: 'Delivered.', Cancelled: 'Cancelled.' }
+const PAYMENT = {
+  Expired: 'We didn’t receive your payment in time, so this order was cancelled. If money left your account, contact us with your order number.',
+  'Needs refund': 'Your payment arrived, but this order was cancelled. We will refund you in full.',
+  Refunded: 'Your payment has been refunded. It can take a few days to reach your account.',
+}
+const wait = ms => new Promise(r => setTimeout(r, ms))
+
 export function OrderPage() {
-  const { token } = useParams(), { state } = useLocation(), { setToast } = useStore()
-  const [o, setOrder] = useState(), [failed, setFailed] = useState(false)
+  const { token } = useParams(), { state } = useLocation(), go = useNavigate(), { settings, setToast } = useStore()
+  const [o, setOrder] = useState(), [failed, setFailed] = useState(false), [busy, setBusy] = useState(false), [note, setNote] = useState('')
   const load = useCallback(async () => {
     setFailed(false)
     const { data, error } = await supabase.rpc('get_order', { p_token: token })
     // 22P02: the link isn't a valid order code at all.
     if (error && error.code !== '22P02') setFailed(true); else setOrder(data ?? null)
+    return data
   }, [token])
-  useEffect(() => { load() }, [load])
-  if (failed) return <Empty title="We couldn’t load your order. Check your connection." action="Try again" onClick={load} />
+
+  // Razorpay tells our server about the payment, usually within seconds. Ask for it directly too.
+  const confirm = useCallback(async tries => {
+    for (let i = 0; i < tries; i++) {
+      if (i) await wait(3000)
+      await call('confirm-payment', { token })
+      const now = await load()
+      if (now && now.status !== 'Awaiting payment') return true
+    }
+    return false
+  }, [token, load])
+
+  const payNow = useCallback(async (pay, prefill) => {
+    setBusy(true); setNote('')
+    if (!pay) {
+      const { data, error } = await call('checkout', { token })
+      if (error) { setNote(error); setBusy(false); return }
+      pay = data.pay
+      if (!pay) { await confirm(1); setBusy(false); return } // Paid or out of time in the meantime.
+    }
+    try {
+      const done = await openRazorpay({ pay, name: settings.name, prefill })
+      setNote('Checking your payment…')
+      const settled = await confirm(done ? 8 : 1)
+      setNote(settled ? '' : done ? 'We’re still confirming your payment. This can take a few minutes, so please don’t pay again. Refresh this page to check.' : 'Your order isn’t paid yet. Pay soon to keep your items.')
+    } catch { setNote('The payment window couldn’t open. Check your connection and try again.') }
+    setBusy(false)
+  }, [token, settings.name, confirm])
+
+  const started = useRef(false)
+  useEffect(() => {
+    if (started.current) return
+    started.current = true
+    load().then(now => {
+      if (now?.status !== 'Awaiting payment') return
+      if (!state?.pay) return confirm(1)
+      go('.', { replace: true, state: { placed: true } }) // So a refresh doesn't open the payment window again.
+      payNow(state.pay, state.prefill)
+    })
+  }, [load, confirm, payNow, state, go])
+
+  if (failed && !o) return <Empty title="We couldn’t load your order. Check your connection." action="Try again" onClick={load} />
   if (o === undefined) return <Loading />
   if (!o) return <Empty title="We couldn’t find that order. Check that you have the whole link." to="/contact" action="Contact us" />
+  const unpaid = o.status === 'Awaiting payment'
   const copy = () => navigator.clipboard.writeText(window.location.href).then(() => setToast('Order link copied'), () => setToast('Copy the link from your address bar'))
-  return <div className="wrap max-w-2xl py-16"><h1 className="h1">{state?.placed ? 'Thank you, your order is placed.' : `Order ${o.number}`}</h1>
+  return <div className="wrap max-w-2xl py-16"><h1 className="h1">{unpaid ? 'Complete your payment' : state?.placed && o.status !== 'Cancelled' ? 'Thank you, your order is placed.' : `Order ${o.number}`}</h1>
     <p className="mt-3">Order number: <b>{o.number}</b></p><p>Status: {PROGRESS[o.status]}</p>
+    {o.method === 'Online' && PAYMENT[o.payment] && <p className="box mt-6 text-sm">{PAYMENT[o.payment]}</p>}
+    {unpaid && <div className="box mt-6 space-y-3 text-sm"><p>We’re holding your items for 30 minutes from when you ordered.</p>{note && <p role="status">{note}</p>}<button className="btn" disabled={busy} onClick={() => payNow()}>{busy ? 'Please wait…' : `Pay ${money(o.total)} now`}</button></div>}
     <div className="box mt-6 flex flex-wrap items-center justify-between gap-3 text-sm"><p className="max-w-sm">Save this page’s link to check your order later. We don’t send order emails yet.</p><button className="btn-alt px-4 py-2" onClick={copy}>Copy link</button></div>
     <div className="box my-6 space-y-2 text-sm">{o.items.map((i, n) => <p key={n} className="flex justify-between gap-3"><span>{[i.name, i.size, i.color].filter(Boolean).join(', ')} × {i.qty}</span><span>{money(i.price * i.qty)}</span></p>)}
       <p className="flex justify-between"><span>Shipping</span><span>{o.shipping ? money(o.shipping) : 'Free'}</span></p><p className="flex justify-between text-lg"><span>Total</span><span>{money(o.total)}</span></p><hr />
       <p>Deliver to: {o.name}, {o.address}, {o.city}, {o.state} {o.pin}</p><p>Payment: {o.method}, {o.payment.toLowerCase()}</p></div>
-    <div className="flex flex-wrap gap-3"><Link to="/shop" className="btn">Continue shopping</Link><Link to="/contact" className="btn-alt">Get help</Link></div></div>
+    <div className="flex flex-wrap gap-3"><Link to="/shop" className="btn-alt">Continue shopping</Link><Link to="/contact" className="btn-alt">Get help</Link></div></div>
 }

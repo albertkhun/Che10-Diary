@@ -4,9 +4,14 @@ import { Menu, X, LayoutDashboard, Package, Boxes, ReceiptText, LogOut, Store, S
 import { useStore, money } from '../context/StoreContext'
 import { CATEGORIES } from '../config'
 import { supabase, errorText } from '../lib/supabase'
+import { call } from '../lib/pay'
 import { Img, Stock, stockLabel, Field, Empty, Loading, Ready, useEscape } from '../components/ui'
 
 const STATUS = ['New', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled'], PAY = ['Paid', 'Unpaid', 'Refunded']
+const WAITING = 'Awaiting payment', ONLINE_PAY = ['Pending', 'Expired', 'Needs refund']
+// The choices the database will accept for this order.
+const statusChoices = o => o.status === WAITING ? [WAITING, 'Cancelled'] : STATUS
+const payChoices = o => o.method !== 'Online' ? PAY : ['Paid', 'Needs refund'].includes(o.payment) ? [o.payment, 'Refunded'] : [o.payment]
 const Select = ({ options, all, ...p }) => <select className="field w-auto" {...p}>{all && <option value="">{all}</option>}{options.map(o => <option key={o}>{o}</option>)}</select>
 const Search = ({ value, set, label }) => <input type="search" className="field max-w-xs" aria-label={label} placeholder={label} value={value} onChange={e => set(e.target.value)} />
 function Table({ head, children }) { return <div className="overflow-x-auto border border-neutral-200 bg-white"><table className="w-full min-w-[640px] text-left text-sm [&_td]:p-3 [&_th]:p-3 [&_th]:font-medium [&_tr]:border-b [&_tr]:border-neutral-100"><thead><tr>{head.map(h => <th key={h}>{h}</th>)}</tr></thead><tbody>{children}</tbody></table></div> }
@@ -111,9 +116,11 @@ export function Dashboard() {
   const { products } = useStore(), { orders } = useOutletContext()
   const low = products.filter(p => p.stock <= 5)
   const stats = [['Total products', products.length], ['Total orders', orders.length], ['Total sales (paid)', money(orders.filter(o => o.payment === 'Paid' && o.status !== 'Cancelled').reduce((s, o) => s + o.total, 0))], ['Pending orders', orders.filter(o => ['New', 'Confirmed'].includes(o.status)).length], ['Low or out of stock', low.length]]
-  const days = [...Array(7)].map((_, i) => { const d = new Date(Date.now() - (6 - i) * 864e5); return { label: d.toLocaleDateString('en-IN', { weekday: 'short' }), v: orders.filter(o => o.status !== 'Cancelled' && new Date(o.created_at).toDateString() === d.toDateString()).reduce((s, o) => s + o.total, 0) } })
+  const days = [...Array(7)].map((_, i) => { const d = new Date(Date.now() - (6 - i) * 864e5); return { label: d.toLocaleDateString('en-IN', { weekday: 'short' }), v: orders.filter(o => !['Cancelled', WAITING].includes(o.status) && new Date(o.created_at).toDateString() === d.toDateString()).reduce((s, o) => s + o.total, 0) } })
   const max = Math.max(...days.map(d => d.v), 1)
+  const refunds = orders.filter(o => o.payment === 'Needs refund')
   return <><h1 className="h1">Dashboard</h1>
+    {refunds.length > 0 && <p role="alert" className="box border-red-300 text-sm">Refund needed for {refunds.map(o => o.number).join(', ')}. Send the refund in your Razorpay dashboard, then mark the order Refunded in <Link className="underline" to="/admin/orders">Orders</Link>.</p>}
     <div className="flex flex-wrap gap-3"><Link className="btn" to="/admin/products/new">Add New Product</Link><Link className="btn-alt" to="/admin/orders">Manage orders</Link><Link className="btn-alt" to="/admin/inventory">Update stock</Link></div>
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">{stats.map(([l, v]) => <div key={l} className="box"><p className="text-xs text-neutral-500">{l}</p><p className="mt-2 text-2xl font-medium">{v}</p></div>)}</div>
     <div className="grid gap-4 lg:grid-cols-[2fr_1fr]"><section className="box"><h2 className="mb-4 font-medium">Order value, last 7 days</h2><div className="flex h-44 items-end gap-2">{days.map((d, i) => <div key={i} title={money(d.v)} className="flex h-full flex-1 flex-col justify-end text-center text-xs"><div className="bg-neutral-800" style={{ height: `${d.v / max * 85}%` }} /><span className="mt-2">{d.label}</span></div>)}</div></section>
@@ -224,15 +231,24 @@ export function Orders() {
     await Promise.all([reloadOrders(), reload()])
     setToast(error ? errorText(error) : 'Order updated'); setBusy(false)
   }
-  return <><h1 className="h1">Orders</h1><div className="flex flex-wrap gap-3"><Search value={q} set={setQ} label="Search ID, name or phone" /><Select aria-label="Order status" all="All order statuses" options={STATUS} value={status} onChange={e => setStatus(e.target.value)} /><Select aria-label="Payment status" all="All payment statuses" options={PAY} value={pay} onChange={e => setPay(e.target.value)} /></div>
+  const recheck = async () => {
+    setBusy(true)
+    const { error } = await call('confirm-payment', { token: o.token })
+    await Promise.all([reloadOrders(), reload()])
+    setToast(error || 'Checked with Razorpay'); setBusy(false)
+  }
+  return <><h1 className="h1">Orders</h1><div className="flex flex-wrap gap-3"><Search value={q} set={setQ} label="Search ID, name or phone" /><Select aria-label="Order status" all="All order statuses" options={[WAITING, ...STATUS]} value={status} onChange={e => setStatus(e.target.value)} /><Select aria-label="Payment status" all="All payment statuses" options={[...PAY, ...ONLINE_PAY]} value={pay} onChange={e => setPay(e.target.value)} /></div>
     <Table head={['Order ID', 'Customer', 'Date', 'Products', 'Total', 'Method', 'Payment', 'Status', '']}>{list.map(x => <tr key={x.id}><td className="whitespace-nowrap">{x.number}</td><td>{x.name}</td><td className="whitespace-nowrap">{new Date(x.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</td><td>{x.items.map(i => `${i.name} × ${i.qty}`).join(', ')}</td><td>{money(x.total)}</td><td>{x.method}</td><td>{x.payment}</td><td>{x.status}</td><td><button className="underline" onClick={() => setSel(x.id)}>View</button></td></tr>)}</Table>
     {!list.length && <Empty title={orders.length ? 'No orders match these filters.' : 'No orders yet.'} />}
     {o && <div className="fixed inset-0 z-40 grid place-items-center bg-black/40 p-4" onClick={() => setSel(null)}><div role="dialog" aria-modal="true" aria-label={`Order ${o.number}`} className="box max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto text-sm" onClick={e => e.stopPropagation()}>
       <div className="flex justify-between"><h2 className="text-xl font-medium">Order {o.number}</h2><button autoFocus aria-label="Close" onClick={() => setSel(null)}><X /></button></div>
       <p><b>{o.name}</b><br /><a className="underline" href={`tel:+91${o.phone}`}>{o.phone}</a> {o.email}<br />{o.address}, {o.city}, {o.state} {o.pin}</p>
       {o.items.map(i => <p key={i.id}>{i.name} {i.size} {i.color} × {i.qty}: {money(i.price * i.qty)}</p>)}<p>Shipping {money(o.shipping)}. Total {money(o.total)}. {o.method}.</p>
-      <Field label="Order status"><Select options={STATUS} disabled={busy} value={o.status} onChange={e => update('set_order_status', { p_status: e.target.value })} /></Field>
-      <Field label="Payment status"><Select options={PAY} disabled={busy} value={o.payment} onChange={e => update('set_order_payment', { p_payment: e.target.value })} /></Field></div></div>}</>
+      <Field label="Order status"><Select options={statusChoices(o)} disabled={busy} value={o.status} onChange={e => update('set_order_status', { p_status: e.target.value })} /></Field>
+      <Field label="Payment status"><Select options={payChoices(o)} disabled={busy} value={o.payment} onChange={e => update('set_order_payment', { p_payment: e.target.value })} /></Field>
+      {o.razorpay_payment_id && <p>Razorpay payment: {o.razorpay_payment_id}</p>}
+      {o.payment === 'Needs refund' && <p className="text-red-700">Send the refund in your Razorpay dashboard first, then mark it Refunded here.</p>}
+      {o.razorpay_order_id && ['Pending', 'Expired', 'Unpaid'].includes(o.payment) && <button className="btn-alt px-4 py-2" disabled={busy} onClick={recheck}>Check payment with Razorpay</button>}</div></div>}</>
 }
 
 const SETTINGS = [
