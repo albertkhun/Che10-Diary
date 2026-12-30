@@ -41,13 +41,13 @@ export function StoreLayout() {
 function Footer() {
   const { settings: s } = useStore()
   const social = SOCIAL.filter(([k]) => s[k])
-  return <footer className="mt-24 bg-black text-sm text-white"><div className="wrap grid gap-10 py-12 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr]">
-    <div className="space-y-5 sm:col-span-2 lg:col-span-1"><Logo />
+  return <footer className="mt-24 bg-black text-sm text-white"><div className="wrap grid grid-cols-2 gap-x-5 gap-y-7 py-10 md:gap-10 md:py-12 lg:grid-cols-[2fr_1fr_1fr]">
+    <div className="col-span-2 space-y-5 lg:col-span-1"><Logo />
       {social.length > 0 && <ul className="-ml-2.5 flex gap-1">{social.map(([k, name, Icon]) => <li key={k}><a href={s[k]} target="_blank" rel="noopener noreferrer" aria-label={`${name} (opens in a new tab)`} className="icon-btn transition-colors hover:text-brand"><Icon size={24} /></a></li>)}</ul>}</div>
     <nav aria-label="Help"><h2 className="mb-2 text-base font-bold">Help</h2><ul>{POLICIES.map(([to, n]) => <li key={to}><Link to={to} className="inline-block py-2 text-neutral-300 hover:text-white hover:underline">{n}</Link></li>)}</ul></nav>
     {s.ready && <div><h2 className="mb-2 text-base font-bold">Contact</h2><ul className="text-neutral-300">
       <li><a href={telLink(s.phone)} className="inline-block py-2 hover:text-white hover:underline">{s.phone}</a></li>
-      <li><a href={`mailto:${s.email}`} className="inline-block break-all py-2 hover:text-white hover:underline">{s.email}</a></li>
+      <li><a href={`mailto:${s.email}`} className="inline-block wrap-anywhere py-2 hover:text-white hover:underline">{s.email.split('@')[0]}<wbr />@{s.email.split('@')[1]}</a></li>
       <li className="py-2">{s.hours}</li></ul></div>}
   </div><div className="wrap"><p className="border-t border-neutral-700 py-6 text-neutral-300">© {new Date().getFullYear()} {s.name}</p></div></footer>
 }
