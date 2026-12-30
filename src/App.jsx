@@ -1,5 +1,6 @@
 import { Routes, Route } from 'react-router-dom'
-import { StoreLayout, Home, Shop, About, ProductDetails, Cart, Checkout, OrderSuccess } from './pages/Store'
+import { StoreLayout, Home, Shop, About, ProductDetails, Cart, Checkout, OrderPage } from './pages/Store'
+import { Shipping, Returns, Privacy, Terms, Contact } from './pages/Policies'
 import { AdminLayout, Dashboard, Products, ProductForm, Inventory, Orders } from './pages/Admin'
 import { Empty } from './components/ui'
 export default function App() {
@@ -7,7 +8,9 @@ export default function App() {
     <Route element={<StoreLayout />}>
       <Route index element={<Home />} /><Route path="shop" element={<Shop />} /><Route path="about" element={<About />} />
       <Route path="product/:id" element={<ProductDetails />} /><Route path="cart" element={<Cart />} />
-      <Route path="checkout" element={<Checkout />} /><Route path="order-success" element={<OrderSuccess />} />
+      <Route path="checkout" element={<Checkout />} /><Route path="order/:token" element={<OrderPage />} />
+      <Route path="shipping" element={<Shipping />} /><Route path="returns" element={<Returns />} /><Route path="privacy" element={<Privacy />} />
+      <Route path="terms" element={<Terms />} /><Route path="contact" element={<Contact />} />
       <Route path="*" element={<Empty title="Page not found." to="/" action="Go home" />} />
     </Route>
     <Route path="admin" element={<AdminLayout />}>
