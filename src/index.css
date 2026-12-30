@@ -1,11 +1,19 @@
 @import "tailwindcss";
-@theme { --font-sans: "Schibsted Grotesk", system-ui, sans-serif; }
-body { @apply bg-[#fafaf9] text-neutral-900 antialiased; }
+@source not "../skills";
+/* Black and white do the work. Yellow is for the logo, hover, the current page and small labels only. */
+@theme { --font-sans: "Schibsted Grotesk", system-ui, sans-serif; --color-brand: #faed12; }
+body { accent-color: #000; @apply bg-white text-black antialiased; }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@layer base { button:not(:disabled), select, label:has(input[type=radio]) { cursor: pointer; } }
 @layer components {
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-sm bg-neutral-900 px-6 py-3 text-sm font-medium text-white transition hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-40; }
-  .btn-alt { @apply inline-flex items-center justify-center gap-2 rounded-sm border border-neutral-300 px-6 py-3 text-sm font-medium transition hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40; }
-  .field { @apply w-full rounded-sm border border-neutral-300 bg-white px-3 py-2.5 text-base; }
+  .btn { @apply inline-flex min-h-11 items-center justify-center gap-2 bg-black px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-brand hover:text-black disabled:cursor-not-allowed disabled:bg-neutral-300 disabled:text-neutral-600; }
+  .btn-alt { @apply inline-flex min-h-11 items-center justify-center gap-2 border border-black bg-white px-6 py-3 text-sm font-bold transition-colors hover:bg-brand disabled:cursor-not-allowed disabled:border-neutral-300 disabled:bg-white disabled:text-neutral-600; }
+  .icon-btn { @apply inline-flex size-11 items-center justify-center; }
+  .field { @apply min-h-11 w-full border border-neutral-500 bg-white px-3 py-2.5 text-base; }
   .wrap { @apply mx-auto max-w-7xl px-5 md:px-10; }
-  .h1 { @apply text-3xl font-medium tracking-tight md:text-4xl; }
-  .box { @apply border border-neutral-200 bg-white p-5; }
+  .h1 { @apply text-3xl font-extrabold tracking-tight md:text-4xl; }
+  .box { @apply border border-neutral-300 bg-white p-5; }
+  .tag { @apply inline-block bg-brand px-2 py-0.5 text-xs font-bold text-black; }
+  .notice { @apply border-2 border-black bg-white p-4 text-sm font-medium; }
 }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-duration: 0.01ms !important; } }

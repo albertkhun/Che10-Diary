@@ -148,3 +148,15 @@ test('only admins change settings, and orders wait until they are complete', asy
   }
   must(await place([line(p)], 599))
 })
+
+test('only admins change social links, and only https addresses are accepted', async () => {
+  const set = (c, youtube_url) => c.from('settings').update({ youtube_url }).eq('id', true).select('youtube_url')
+  const before = must(await root.from('settings').select('youtube_url').single()).youtube_url
+  for (const c of [visitor, stranger]) { const { data, error } = await set(c, 'https://bad.example'); assert.ok(error || !data.length) }
+  try {
+    for (const bad of ['javascript:alert(1)', 'http://youtube.com', 'youtube.com', 'https://', 'https://a b.com']) assert.ok((await set(admin, bad)).error, bad)
+    assert.equal(must(await set(admin, 'https://www.youtube.com/@test'))[0].youtube_url, 'https://www.youtube.com/@test')
+    must(await set(admin, ''))
+    assert.equal(must(await visitor.from('settings').select('ready').single()).ready, true)
+  } finally { must(await root.from('settings').update({ youtube_url: before }).eq('id', true)) }
+})

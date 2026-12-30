@@ -24,7 +24,7 @@ const loadRazorpay = () => script ??= new Promise((resolve, reject) => {
 export async function openRazorpay({ pay, name, prefill }) {
   await loadRazorpay()
   return new Promise(resolve => new window.Razorpay({
-    ...pay, name, prefill, theme: { color: '#171717' },
+    ...pay, name, prefill, theme: { color: '#000000' },
     handler: () => resolve(true),
     modal: { ondismiss: () => resolve(false) },
   }).open())

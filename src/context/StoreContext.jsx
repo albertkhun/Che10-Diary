@@ -64,6 +64,6 @@ export function StoreProvider({ children }) {
 
   return <Ctx.Provider value={{ products, live, settings, state, reload, lines, subtotal, add, setQty, remove, clearCart, setToast }}>
     {children}
-    <div role="status" className={`fixed bottom-5 left-1/2 z-50 w-max max-w-[90vw] -translate-x-1/2 bg-neutral-900 px-5 py-3 text-sm text-white transition ${toast ? '' : 'pointer-events-none translate-y-3 opacity-0'}`}>{toast}</div>
+    <div role="status" className={`fixed bottom-5 left-1/2 z-50 w-max max-w-[90vw] -translate-x-1/2 bg-black px-5 py-3 text-sm text-white transition ${toast ? '' : 'pointer-events-none translate-y-3 opacity-0'}`}>{toast}</div>
   </Ctx.Provider>
 }

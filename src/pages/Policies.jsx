@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Ready } from '../components/ui'
+import { Ready, telLink } from '../components/ui'
 import { useStore } from '../context/StoreContext'
 
 // Details come from Admin > Settings. Until they are complete, customers see a short notice instead.
@@ -8,8 +8,8 @@ const days = n => `${n} ${n === 1 ? 'day' : 'days'}`
 function Page({ title, children }) {
   const { settings } = useStore()
   return <div className="wrap max-w-3xl py-16"><h1 className="h1 mb-2">{title}</h1><Ready>{settings.ready ? <>
-    <p className="mb-8 text-sm text-neutral-500">Last updated: {new Date(settings.updated_at).toLocaleDateString('en-IN', { dateStyle: 'long' })}</p>
-    <div className="space-y-4 leading-relaxed text-neutral-700 [&_a]:underline [&_h2]:pt-4 [&_h2]:text-xl [&_h2]:font-medium [&_h2]:text-neutral-900">{children}</div></>
+    <p className="mb-8 text-sm text-neutral-600">Last updated: {new Date(settings.updated_at).toLocaleDateString('en-IN', { dateStyle: 'long' })}</p>
+    <div className="space-y-4 leading-relaxed text-neutral-800 [&_a]:underline [&_h2]:pt-4 [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-black">{children}</div></>
     : <p className="mt-6 text-neutral-600">We’re still finishing this page. Please check back before we open.</p>}</Ready></div>
 }
 const Reach = () => <>call <V k="phone" /> or email <V k="email" /></>
@@ -51,6 +51,6 @@ export const Terms = () => <Page title="Terms and conditions">
 
 export const Contact = () => { const { settings: s } = useStore(); return <Page title="Contact us">
   <p><b>{s.name}</b><br /><span className="whitespace-pre-line">{s.address}</span></p>
-  <p>Phone: <a href={`tel:${s.phone?.replace(/[^\d+]/g, '')}`}>{s.phone}</a><br />Email: <a href={`mailto:${s.email}`}>{s.email}</a><br />Hours: {s.hours}</p>
+  <p>Phone: <a href={telLink(s.phone)}>{s.phone}</a><br />Email: <a href={`mailto:${s.email}`}>{s.email}</a><br />Hours: {s.hours}</p>
   <p>For help with an order, please have your order number ready.</p>
 </Page> }
