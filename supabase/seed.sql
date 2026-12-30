@@ -11,3 +11,7 @@ insert into public.products (name, category, price, original, stock, image, size
   ('Idea Notebook', 'Desk', 499, null, 60, 'https://images.unsplash.com/photo-1531346878377-a5be20888e57?auto=format&fit=crop&w=900&q=80', '{}', '{}', 'Published', 'Idea Notebook from the Che10 Studio collection. Made in small batches with durable materials and a quiet, unbranded look that works every day.'),
   ('Morning Mug', 'Drinkware', 599, null, 22, 'https://images.unsplash.com/photo-1514228742587-6b1558fcca3d?auto=format&fit=crop&w=900&q=80', '{}', '{}', 'Published', 'Morning Mug from the Che10 Studio collection. Made in small batches with durable materials and a quiet, unbranded look that works every day.'),
   ('Steel Bottle', 'Drinkware', 1199, 1499, 14, 'https://images.unsplash.com/photo-1602143407151-7111542de6e8?auto=format&fit=crop&w=900&q=80', '{}', '{}', 'Published', 'Steel Bottle from the Che10 Studio collection. Made in small batches with durable materials and a quiet, unbranded look that works every day.');
+
+update public.settings set address = '1 Test Street, Pune, Maharashtra 411001', phone = '90000 00000', email = 'help@example.com', hours = 'Monday to Saturday, 10 am to 6 pm',
+  delivery_area = 'all serviceable PIN codes in India', dispatch_time = '2 working days', delivery_time = '4 to 7 working days',
+  return_days = 7, return_shipping = 'customer', refund_days = 7, court_city = 'Pune';

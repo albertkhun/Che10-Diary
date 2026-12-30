@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
-import { MAX_QTY } from '../config'
+import { MAX_QTY, SHOP_NAME } from '../config'
 import { supabase } from '../lib/supabase'
 
 const CART_KEY = 'che10-cart-v2'
@@ -15,15 +15,16 @@ function readCart() {
 
 export function StoreProvider({ children }) {
   const [products, setProducts] = useState([])
+  const [settings, setSettings] = useState({ name: SHOP_NAME, ready: false })
   const [state, setState] = useState('loading') // loading | ready | error
   const [cart, setCart] = useState(readCart)
   const [toast, setToast] = useState('')
 
   // Row Level Security decides what comes back: visitors get published products, admins get all.
   const reload = useCallback(async () => {
-    const { data, error } = await supabase.from('products').select('*').order('created_at', { ascending: false })
-    if (error) { setState(s => s === 'ready' ? s : 'error'); return false }
-    setProducts(data); setState('ready')
+    const [{ data, error }, info] = await Promise.all([supabase.from('products').select('*').order('created_at', { ascending: false }), supabase.from('settings').select('*').single()])
+    if (error || info.error) { setState(s => s === 'ready' ? s : 'error'); return false }
+    setProducts(data); setSettings({ ...info.data, name: info.data.name || SHOP_NAME }); setState('ready')
     return true
   }, [])
 
@@ -61,7 +62,7 @@ export function StoreProvider({ children }) {
   const remove = key => { setCart(c => c.filter(l => l.key !== key)); setToast('Removed from cart') }
   const clearCart = () => setCart([])
 
-  return <Ctx.Provider value={{ products, live, state, reload, lines, subtotal, add, setQty, remove, clearCart, setToast }}>
+  return <Ctx.Provider value={{ products, live, settings, state, reload, lines, subtotal, add, setQty, remove, clearCart, setToast }}>
     {children}
     <div role="status" className={`fixed bottom-5 left-1/2 z-50 w-max max-w-[90vw] -translate-x-1/2 bg-neutral-900 px-5 py-3 text-sm text-white transition ${toast ? '' : 'pointer-events-none translate-y-3 opacity-0'}`}>{toast}</div>
   </Ctx.Provider>

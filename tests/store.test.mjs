@@ -166,3 +166,17 @@ test('deleting a product keeps past orders', async () => {
   assert.deepEqual([order.items[0].name, order.items[0].product_id], ['Test item', null])
   must(await admin.rpc('set_order_status', { p_id: order.id, p_status: 'Cancelled' }))
 })
+
+test('only admins change settings, and orders wait until they are complete', async () => {
+  const p = await product(), { name, court_city } = must(await visitor.from('settings').select('*').single())
+  for (const c of [visitor, stranger]) await c.from('settings').update({ name: 'Hacked' }).eq('id', true)
+  assert.equal(must(await visitor.from('settings').select('name').single()).name, name)
+  try {
+    assert.equal(must(await admin.from('settings').update({ court_city: ' ' }).eq('id', true).select('ready').single()).ready, false)
+    assert.match((await place([line(p)], 599)).error.message, /not taking orders yet/)
+    assert.equal(await stock(p), 5)
+  } finally {
+    must(await root.from('settings').update({ court_city }).eq('id', true))
+  }
+  must(await place([line(p)], 599))
+})

@@ -1,4 +1,4 @@
-# Che10 Studio
+# Che10 Diary
 
 Online shop and admin. React and Vite in the browser, Supabase for the database, admin login and product images. Hosted on Cloudflare Pages.
 
@@ -19,7 +19,7 @@ npm test                    # order privacy, pricing and stock checks
 ## How it fits together
 
 - `supabase/migrations/`: tables, access rules, and the functions that place and change orders. Prices, shipping and stock are decided here, never in the browser.
-- `src/config.js`: business details shown on the policy pages, and product categories.
+- `src/config.js`: product categories and the per-product order limit. Business details are edited in Admin > Settings.
 - `src/pages/Store.jsx`, `Policies.jsx`, `Admin.jsx`: the pages.
 
 If shipping changes, update `shipping_for()` in a new migration, `shippingFor()` in `src/context/StoreContext.jsx`, and the wording in `Policies.jsx` and the About page.
@@ -29,14 +29,14 @@ If shipping changes, update `shipping_for()` in a new migration, `shippingFor()`
 First time:
 
 1. `npx supabase login`, then `npx supabase link` and choose the live project.
-2. `npx supabase db push` creates the tables. Never add `--include-seed`: that loads the sample products.
+2. `npx supabase db push --remote` creates the tables. Never add `--include-seed`: that loads the sample products.
 3. In the Supabase dashboard, turn off new user sign-ups under Authentication, then add your admin user with a strong password.
 4. In the SQL editor, give that user admin access:
    `insert into public.admins select id from auth.users where email = 'you@example.com';`
 5. Put the live URL and publishable key in `.env.production.local`.
-6. Fill in every value in `src/config.js`.
+6. After the first deploy, sign in at `/admin` and fill in Settings. The shop takes no orders until every detail is there.
 
-Every time: `npm run deploy`. It stops if any business details are missing or the site points at a test database.
+Every time: `npm run deploy`. It stops if the site points at a test database. If there are new files in `supabase/migrations/`, run step 2 first.
 
 ## Daily running
 

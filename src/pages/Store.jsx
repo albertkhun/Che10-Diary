@@ -8,13 +8,15 @@ import { Img, Stock, Empty, Loading, Ready, Field, ProductGrid, useEscape } from
 
 const NAV = [['/', 'Home'], ['/shop', 'Shop'], ['/about', 'About']]
 const POLICIES = [['/shipping', 'Shipping'], ['/returns', 'Cancellation and refunds'], ['/privacy', 'Privacy'], ['/terms', 'Terms'], ['/contact', 'Contact']]
-const Logo = () => <Link to="/" className="text-lg font-bold tracking-tight">Che10 Studio</Link>
+const Logo = () => <Link to="/" className="text-lg font-bold tracking-tight">{useStore().settings.name}</Link>
 export function StoreLayout() {
   const [open, setOpen] = useState(false)
   const { pathname, search } = useLocation()
-  const count = useStore().lines.reduce((s, l) => s + l.qty, 0)
+  const { lines, settings, state } = useStore()
+  const count = lines.reduce((s, l) => s + l.qty, 0)
   useEffect(() => { setOpen(false); window.scrollTo(0, 0) }, [pathname, search])
   useEscape(open, useCallback(() => setOpen(false), []))
+  useEffect(() => { document.title = settings.name }, [settings.name])
   return <div className="flex min-h-screen flex-col overflow-x-clip">
     <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white"><div className="wrap flex h-16 items-center justify-between">
       <Logo />
@@ -26,6 +28,7 @@ export function StoreLayout() {
       <button className="self-end" aria-label="Close menu" onClick={() => setOpen(false)}><X /></button>
       {[...NAV, ['/cart', 'Cart'], ['/contact', 'Contact']].map(([to, n]) => <Link key={to} to={to} onClick={() => setOpen(false)}>{n}</Link>)}
     </div>
+    {state === 'ready' && !settings.ready && <p className="bg-amber-100 px-5 py-3 text-center text-sm">We’re opening soon. You can look around, but we’re not taking orders yet.</p>}
     <main className="flex-1"><Outlet /></main>
     <footer className="mt-24 border-t border-neutral-200"><div className="wrap flex flex-wrap justify-between gap-6 py-10 text-sm"><Logo />
       <nav className="flex flex-wrap gap-6">{[...NAV, ['/cart', 'Cart']].map(([to, n]) => <Link key={to} to={to}>{n}</Link>)}</nav>
@@ -51,7 +54,7 @@ export function Home() {
   </>
 }
 
-export const About = () => <div className="wrap max-w-3xl py-20"><h1 className="h1 mb-6">About Che10 Studio</h1><p className="leading-relaxed text-neutral-700">Che10 Studio is an independent creator brand. Each product is chosen and tested by the team behind the channel, then made in small batches. Orders of ₹1,999 or more ship free; otherwise shipping is ₹99.</p><Link to="/shop" className="btn mt-8">Shop the collection</Link></div>
+export const About = () => { const { settings } = useStore(); return <div className="wrap max-w-3xl py-20"><h1 className="h1 mb-6">About {settings.name}</h1><p className="leading-relaxed text-neutral-700">{settings.name} is an independent creator brand. Each product is chosen and tested by the team behind the channel, then made in small batches. Orders of ₹1,999 or more ship free; otherwise shipping is ₹99.</p><Link to="/shop" className="btn mt-8">Shop the collection</Link></div> }
 
 export function Shop() {
   const [params, setParams] = useSearchParams()
@@ -114,10 +117,12 @@ const cleanPhone = v => { const d = v.replace(/\D/g, ''); return d.length === 12
 const FIELDS = [['name', 'Full name', { required: true, maxLength: 100, autoComplete: 'name' }], ['phone', 'Mobile number', { required: true, type: 'tel', autoComplete: 'tel' }], ['email', 'Email (optional)', { type: 'email', autoComplete: 'email' }], ['address', 'Complete delivery address', { required: true, minLength: 5, maxLength: 500, autoComplete: 'street-address' }], ['city', 'City', { required: true, maxLength: 100, autoComplete: 'address-level2' }], ['state', 'State', { required: true, maxLength: 100, autoComplete: 'address-level1' }], ['pin', 'PIN code', { required: true, pattern: '[1-9][0-9]{5}', inputMode: 'numeric', title: '6 digit PIN code', autoComplete: 'postal-code' }]]
 
 export function Checkout() {
-  const { lines, subtotal, reload, clearCart } = useStore(), go = useNavigate()
+  const { lines, subtotal, settings, state, reload, clearCart } = useStore(), go = useNavigate()
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const attempt = useRef({}) // Same details keep the same request id, so a retry can't order twice.
   if (!lines.length) return <Ready><Empty title="Add something to your cart to check out." to="/shop" action="Browse products" /></Ready>
+
+  if (state === 'ready' && !settings.ready) return <Empty title="We’re not taking orders yet. Please check back soon." to="/shop" action="Back to shop" />
 
   const submit = async e => {
     e.preventDefault()

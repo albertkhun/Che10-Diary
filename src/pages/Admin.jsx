@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
-import { Menu, X, LayoutDashboard, Package, Boxes, ReceiptText, LogOut, Store } from 'lucide-react'
+import { Menu, X, LayoutDashboard, Package, Boxes, ReceiptText, LogOut, Store, Settings as Gear } from 'lucide-react'
 import { useStore, money } from '../context/StoreContext'
 import { CATEGORIES } from '../config'
 import { supabase, errorText } from '../lib/supabase'
@@ -42,6 +42,7 @@ function useAdmin() {
 const signOut = () => supabase.auth.signOut({ scope: 'local' })
 
 function SignIn() {
+  const { settings } = useStore()
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const submit = async e => {
     e.preventDefault(); setBusy(true); setError('')
@@ -51,7 +52,7 @@ function SignIn() {
     setBusy(false)
   }
   return <div className="grid min-h-screen place-items-center p-5"><form className="box w-full max-w-sm space-y-4 p-8" onSubmit={submit}>
-    <h1 className="text-2xl font-medium">Che10 Studio admin</h1>
+    <h1 className="text-2xl font-medium">{settings.name} admin</h1>
     <Field label="Email"><input className="field" name="email" type="email" required autoComplete="username" /></Field>
     <Field label="Password"><input className="field" name="password" type="password" required autoComplete="current-password" /></Field>
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
@@ -71,6 +72,7 @@ export function AdminLayout() {
 }
 
 function AdminShell() {
+  const { settings, state } = useStore()
   const [open, setOpen] = useState(false)
   const [orders, setOrders] = useState(null), [stale, setStale] = useState(false)
   const { pathname } = useLocation()
@@ -86,20 +88,21 @@ function AdminShell() {
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', refresh) }
   }, [reloadOrders])
   const fresh = orders?.filter(o => o.status === 'New').length || 0
-  useEffect(() => { document.title = `${fresh ? `(${fresh}) ` : ''}Che10 Admin`; return () => { document.title = 'Che10 Studio' } }, [fresh])
+  useEffect(() => { document.title = `${fresh ? `(${fresh}) ` : ''}${settings.name} admin` }, [fresh, settings.name])
 
-  const links = [['/admin', 'Dashboard', LayoutDashboard], ['/admin/products', 'Products', Package], ['/admin/inventory', 'Inventory', Boxes], ['/admin/orders', 'Orders', ReceiptText]]
+  const links = [['/admin', 'Dashboard', LayoutDashboard], ['/admin/products', 'Products', Package], ['/admin/inventory', 'Inventory', Boxes], ['/admin/orders', 'Orders', ReceiptText], ['/admin/settings', 'Settings', Gear]]
   return <div className="min-h-screen md:pl-60">
-    <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b bg-white px-4 md:hidden"><button aria-label="Open admin menu" onClick={() => setOpen(true)}><Menu /></button><b>Che10 Admin</b></header>
+    <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b bg-white px-4 md:hidden"><button aria-label="Open admin menu" onClick={() => setOpen(true)}><Menu /></button><b>{settings.name} admin</b></header>
     {open && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setOpen(false)} />}
     <aside className={`fixed inset-y-0 left-0 z-40 flex w-60 flex-col gap-1 border-r border-neutral-200 bg-white p-4 transition-all duration-300 md:visible md:translate-x-0 ${open ? 'visible translate-x-0' : 'invisible -translate-x-full'}`}>
-      <div className="mb-6 flex justify-between px-3 text-lg font-bold">Che10 Studio<button className="md:hidden" aria-label="Close admin menu" onClick={() => setOpen(false)}><X /></button></div>
+      <div className="mb-6 flex justify-between px-3 text-lg font-bold">{settings.name}<button className="md:hidden" aria-label="Close admin menu" onClick={() => setOpen(false)}><X /></button></div>
       {links.map(([to, n, I]) => <NavLink key={to} to={to} end={to === '/admin'} onClick={() => setOpen(false)} className={({ isActive }) => `flex gap-3 rounded-sm p-3 text-sm ${isActive ? 'bg-neutral-900 text-white' : 'hover:bg-neutral-100'}`}><I size={18} />{n}{n === 'Orders' && fresh > 0 && <span className="ml-auto">{fresh} new</span>}</NavLink>)}
       <Link to="/" className="mt-auto flex gap-3 p-3 text-sm"><Store size={18} />View store</Link>
       <button className="flex gap-3 p-3 text-sm" onClick={signOut}><LogOut size={18} />Sign out</button>
     </aside>
     <main className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
       {stale && <p role="alert" className="box flex items-center justify-between gap-3 text-sm text-red-700">Orders could not be refreshed. The list may be out of date.<button className="btn-alt px-4 py-2" onClick={reloadOrders}>Try again</button></p>}
+      {state === 'ready' && !settings.ready && <p className="box border-amber-300 bg-amber-50 text-sm">Your shop isn’t taking orders yet. <Link className="underline" to="/admin/settings">Fill in every detail in Settings</Link> to open it.</p>}
       <Ready>{orders ? <Outlet context={{ orders, reloadOrders }} /> : !stale && <Loading />}</Ready>
     </main></div>
 }
@@ -230,4 +233,39 @@ export function Orders() {
       {o.items.map(i => <p key={i.id}>{i.name} {i.size} {i.color} × {i.qty}: {money(i.price * i.qty)}</p>)}<p>Shipping {money(o.shipping)}. Total {money(o.total)}. {o.method}.</p>
       <Field label="Order status"><Select options={STATUS} disabled={busy} value={o.status} onChange={e => update('set_order_status', { p_status: e.target.value })} /></Field>
       <Field label="Payment status"><Select options={PAY} disabled={busy} value={o.payment} onChange={e => update('set_order_payment', { p_payment: e.target.value })} /></Field></div></div>}</>
+}
+
+const SETTINGS = [
+  ['name', 'Business name', { maxLength: 100 }, 'Shown as your shop’s name across the website'],
+  ['address', 'Full address', { maxLength: 500, wide: true }],
+  ['phone', 'Support phone', { type: 'tel', maxLength: 30, pattern: '[0-9+ \\-]{10,30}', title: 'At least 10 digits' }],
+  ['email', 'Support email', { type: 'email', maxLength: 200 }],
+  ['hours', 'Support hours', { maxLength: 200 }, 'For example: Monday to Saturday, 10 am to 6 pm'],
+  ['delivery_area', 'Delivery area', { maxLength: 300 }, 'Completes “We deliver to …”. For example: all PIN codes in India'],
+  ['dispatch_time', 'Dispatch within', { maxLength: 100 }, 'For example: 2 working days'],
+  ['delivery_time', 'Delivery takes', { maxLength: 100 }, 'For example: 4 to 7 working days'],
+  ['return_days', 'Returns accepted within (days)', { type: 'number', min: 0, max: 365 }, 'Enter 0 if you don’t accept change-of-mind returns'],
+  ['return_shipping', 'Change-of-mind return shipping paid by', { options: [['customer', 'Customer'], ['shop', 'Shop']] }],
+  ['refund_days', 'Refund within (days)', { type: 'number', min: 1, max: 90 }],
+  ['court_city', 'City for legal disputes', { maxLength: 100 }],
+]
+export function Settings() {
+  const { settings, reload, setToast } = useStore()
+  const [busy, setBusy] = useState(false)
+  const submit = async e => {
+    e.preventDefault(); setBusy(true)
+    const f = Object.fromEntries(new FormData(e.target))
+    const row = Object.fromEntries(SETTINGS.map(([k, , p]) => [k, p.type === 'number' ? (f[k] === '' ? null : +f[k]) : f[k].trim()]))
+    const { data, error } = await supabase.from('settings').update(row).eq('id', true).select('ready')
+    if (!error && data.length) await reload()
+    setToast(error ? errorText(error) : !data.length ? 'Settings could not be saved. Sign in again.' : data[0].ready ? 'Settings saved. Your shop can take orders.' : 'Settings saved. Fill in the rest to take orders.')
+    setBusy(false)
+  }
+  return <form onSubmit={submit} className="box max-w-3xl space-y-4"><h1 className="h1">Settings</h1>
+    <p className="text-sm text-neutral-600">Customers see these on your contact and policy pages. You can save part of it and finish later. If you clear a detail, the shop stops taking orders.</p>
+    <div className="grid gap-4 sm:grid-cols-2">{SETTINGS.map(([k, label, { options, wide, ...props }, hint]) => <Field key={k} label={label} className={wide ? 'sm:col-span-2' : ''}>
+      {options ? <select name={k} className="field" defaultValue={settings[k]}><option value="">Choose…</option>{options.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>
+        : wide ? <textarea name={k} rows="2" className="field" defaultValue={settings[k]} {...props} /> : <input name={k} className="field" defaultValue={settings[k] ?? ''} {...props} />}
+      {hint && <span className="mt-1 block text-xs text-neutral-500">{hint}</span>}</Field>)}</div>
+    <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button></form>
 }
